@@ -25,7 +25,8 @@ Set-Location "<本包目录>"
 - [ ] **1.1 `node --test` 全绿。**
   - 怎么做：`node --test`（递归跑 `tests/` 下全部用例，全部离线）。
   - 算过：退出码 0，TAP 摘要 `# fail 0`，`# pass` 等于 `# tests`。
-  - **本版测试条数：264 条（`tests 264 / pass 264 / fail 0`，2026-11-12 Lead 实测）**（照 TAP 末尾的 `# tests N` / `# pass N` / `# fail N` 填；
+  - **本版测试条数：272 条（`tests 272 / pass 272 / fail 0`，2026-12-07 Lead 实测；0.1.x 时为 264 条，
+    0.2.0 新增 `tests/webui.client.test.ts` 8 条）**（照 TAP 末尾的 `# tests N` / `# pass N` / `# fail N` 填；
     只看数字可 `node --test --test-reporter=tap 2>&1 | Select-String "^# (tests|pass|fail)"`）。
   - 失败看哪里：`not ok N - <用例名>` 的 `location:` 就是文件行号。
   - 范围：只跑本包 `tests/`，不碰 Coopanion 的其它扩展。
@@ -42,7 +43,8 @@ Set-Location "<本包目录>"
     `displayName`/`icon`/`describe`、`locales` 只有 zh/en、无 `dependencies`）、默认配置（`enabled=false`、
     键集与 `MAIL_DECLARED_KEYS` 一致、`email`/`authCode` 空串）、7 工具/4 事件在 `definition.ts` 与
     `describe.json` 一致、`describe.json` 的 tools 参数与 `TOOL_SPECS` 深度相等、prompts 与
-    `src/ENV_PROMPT.md` 逐字相等、仓内无真实邮箱/授权码、子进程 import 成功。
+    `src/ENV_PROMPT.md` 逐字相等、仓内无真实邮箱/授权码、子进程 import 成功、**`cortico.webUiClient`
+    指向的浏览器包在包里且 `webUi()` 声明的每块面板都有 `mount`（第 8 项 `webui`）**。
 
 ## 二、包形状与默认配置
 
@@ -253,6 +255,38 @@ Set-Location "<本包目录>"
       `node --import <tsx>/dist/loader.mjs -e "import('cortico-world-mail')"` → **TSX LOAD OK**（id=mail、7 工具、4 事件）。
   - 包内 `scripts/selfcheck.mjs` 在 `node_modules` 场景会自动复制到临时目录后完整重跑，**PASS 8/8**
     （源码目录直接跑同样 PASS 8/8）。
+
+## 十一、0.2.0 面板修复（Coopanion 0.2.x）
+
+- [x] **11.1 声明与浏览器实现成对。**
+  - 怎么做：`node --test tests/webui.client.test.ts`。
+  - 算过：8 条全过。其中「声明与实现成对」把 `webUi('zh'|'en').panels` 的 id 与
+    `dist/webui.js` 默认导出 `panels` 的键逐一比对：两边都只有 `state`，且它有 `mount`。
+    **依据**：Coopanion 资源包里 `build/cortico/src/web/shared/client-panel.ts:600`——
+    「服务端已声明但扩展未提供的面板显示错误」。这条测试就是防止再退回去。
+
+- [x] **11.2 用宿主自己的干装载跑一遍，警告清零。**
+  - 怎么做（在本机）：
+    ```
+    cd "<Coopanion 部署根>\resources\app"      # 里面带 tsx
+    node --import tsx <脚本>                     # 脚本 import 宿主 build/cortico/src 下的 dryMountWorld
+    ```
+  - 算过（2026-12-07，Coopanion **0.2.28**，world 契约 `6`）：
+    - `parseExtensionManifest` → `ok: true`，**0 reason / 0 warning**（`api: 6` 与宿主 `EXTENSION_API_VERSIONS.world` 相等）；
+    - `dryMountWorld`（带 `hasWebUiClient: true`）→ **`failures: []`、`warnings: []`**，
+      `ok` 五项：defaults / create(id=mail) / 7 工具 / envPrompt 6 个变量 / webUi(1 面板 + 1 配置组 + 1 提示词文档)。
+      0.2.0 之前这里有一条 `webUi() declares panels (1) but the manifest has no cortico.webUiClient`；
+    - `checkDescribe` → 三项全 `ok`（工具名、默认配置下的 description/parameters、`describe.json` 与代码一致）。
+  - 失败看哪里：`failures` 里的英文句子会点名哪一步；宿主日志 `data/logs/core.log` 里搜
+    `World 已启动: mail`（启动成功）与 `webUi` / `provider 声明不合法`（面板被丢掉）。
+
+- [x] **11.3 装进真实部署后看一眼面板。**
+  - 怎么做：按 README 装/升级到 0.2.0 后重启 Coopanion，打开扩展页的「邮箱」。
+  - 算过：面板显示标题「邮箱」与十一行状态（模式=演示邮箱（不联网）、账号=`demo@coopanion.local`、
+    连接=已连接、文件夹=INBOX、上次收信 / 下次收信 / 收信轮次 / 本轮新增 / 知识库 / 目录），
+    不再出现「扩展缺这个面板」一类错误卡；断网或授权码错误时那一行写着失败类别与原因。
+  - 失败看哪里：面板仍是错误卡 → 包里 `dist/webui.js` 没发出去（`npm pack --dry-run --json` 里应有它），
+    或 `package.json` 的 `cortico.webUiClient` 被改坏（必须是包内相对路径的 `.js`/`.mjs`）。
 
 ## 附录：给 Lead 的占位符
 

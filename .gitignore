@@ -1,7 +1,10 @@
 # 依赖与构建产物
 node_modules/
 coverage/
-dist/
+# dist/ 一般当构建产物忽略；本包没有构建步骤，dist/webui.js 是手写产物（cortico.webUiClient
+# 必须指向包内真实文件，缺了宿主就把面板渲染成错误卡），所以只放行它。
+dist/*
+!dist/webui.js
 *.tgz
 *.tmp
 *.log

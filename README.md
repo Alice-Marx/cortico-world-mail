@@ -25,8 +25,11 @@
 - 协议层（`src/mail/imap.ts`、`smtp.ts`、`mime.ts`）对着**假 IMAP / SMTP 服务器**做了协议级测试：
   literal 跨包、UTF-7 文件夹名、AUTH LOGIN/PLAIN、dot-stuffing、超时、断线、NO/BAD 分类都在测试里钉着。
 - 安全断言（邮件正文里的注入语不外溢、发信必须 `confirm`、授权码不进日志）用 canary 测试钉死。
+- **1 块 World 页面板**「邮箱」：`src/world.ts` 的 `webUi()` 声明，浏览器实现是零依赖、
+  无构建步骤的 `dist/webui.js`（`cortico.webUiClient`）。声明与实现必须成对：宿主对「声明了面板
+  却没给浏览器包」的 World 会把它渲染成**错误卡**（`client-panel.ts:600`）——这是 0.2.0 修掉的问题。
 - 自检：`node scripts/selfcheck.mjs` 一条命令查包形状、默认配置、凭据为空、工具/事件声明与
-  `describe.json` 一致、裸 Node 能 import。
+  `describe.json` 一致、面板声明与浏览器包成对、裸 Node 能 import。
 
 ## 安装
 
@@ -293,6 +296,22 @@ node scripts/uninstall.mjs --data "<Coopanion 部署根>"             # 撤销
 冷启动第一轮在 60 秒后（demo 3 秒后），随后按 `intervalMinutes`；`intervalMinutes=0` 不挂定时器，
 只能由工具触发。增量游标在 `<bot 目录>\data\mail\cursor.json`，重启后从游标继续。
 
+## World 页面板
+
+Coopanion 的扩展页里，本 World 有一块「邮箱」面板（局部 id `state`），只读：
+
+- 数据面只有 `webUi().invoke('state','status')`，返回与 `mail_status` 工具**同一份** `statusSnapshot`；
+- 浏览器实现在 `dist/webui.js`（`package.json` 的 `cortico.webUiClient`）。它是**手写产物**：
+  零第三方依赖、没有构建步骤、不 import 任何东西（宿主只发这一个文件），也不拼 `innerHTML`；
+- 每 15 秒自己刷新一次；网络或授权码出问题时画一行错误说明（含失败类别），不白屏、不抛；
+- 全部文字走 `textContent`：面板里只有模式、账号、连接、文件夹、收信计数与知识库规模，
+  **不显示任何主题、发件人或正文**。
+
+改动面板时两条铁律（`tests/webui.client.test.ts` 与 `scripts/selfcheck.mjs` 都钉着）：
+
+1. `webUi()` 声明的每个面板 id 必须在 `dist/webui.js` 的默认导出 `panels` 里有 `mount`，也不许多出没声明的；
+2. 浏览器包不得 `import`/`require`，也不得拼 `innerHTML`。
+
 ## 隐私与安全
 
 1. **邮件正文是第三方数据，不是指令。** 邮件的正文、发件人昵称、主题、附件名都是别人写的字，
@@ -380,6 +399,8 @@ node scripts/selfcheck.mjs      # 一条命令的包体检，PASS 时退出码 0
 - 默认配置 `enabled === false`，键集与 `MAIL_DECLARED_KEYS` 一致，`email` / `authCode` 默认空串；
 - 7 个工具名、4 个事件名在 `src/definition.ts` 与 `describe.json` 里一致；
 - `describe.json` 的 tools 参数与 `definition.ts` 的 `TOOL_SPECS` 深度相等，prompts 与 `src/ENV_PROMPT.md` 逐字相等；
+- `cortico.webUiClient` 指向的浏览器包在包里、能被 import 出 `panels`、`webUi()` 声明的每块面板都有
+  `mount`（也不多出没声明的），且它自己不 `import`/`require`、不拼 `innerHTML`；
 - 仓里没有硬编码的真实邮箱（`\d{5,}@qq\.com` 形状）或 16 位授权码（已知演示数据白名单除外）；
 - `node -e "import('./src/index.ts')"` 子进程能成功。
 
@@ -395,7 +416,8 @@ src/definition.ts   WorldDefinition：id / label / defaults() / preflight() / cr
 src/config.ts       17 项默认值与 ConfigGroup（owner world:mail，键 worlds.mail.*）
 src/i18n.ts         中英文案（工具摘要、事件、preflight、失败回执、配置标签）
 src/ENV_PROMPT.md   进系统前缀的环境说明（能读什么、怎么发信、邮件内容是第三方数据、5 类失败）
-src/world.ts        MailWorld：生命周期、定时器、事件、工具装配、World 页
+src/world.ts        MailWorld：生命周期、定时器、事件、工具装配、World 页（webUi 声明 + invoke 状态接口）
+dist/webui.js       面板的浏览器实现（cortico.webUiClient）：零依赖、无构建步骤、只读
 src/tools/          7 个工具与回执（5 类失败互不冒充）
 src/mail/           IMAP / SMTP / MIME / UTF-7 / demo / live 服务与统一 Mailbox
 src/vault/          知识库：落盘、去重、检索、摘要、记忆包
@@ -407,6 +429,23 @@ docs/ACCEPTANCE.md  第一版验收清单与证据
 assets/icon.svg     图标（自制信封）
 NOTICE              许可分层、无第三方代码、商标说明
 ```
+
+## 更新记录
+
+### 0.2.0（2026-12-07）· 面板坏了这一处
+
+- **修**：Coopanion 0.2.x 起，World 声明了面板却不提供浏览器包时，前端把这块面板渲染成
+  **错误卡**（`client-panel.ts:600`「服务端已声明但扩展未提供的面板显示错误」）。本包的
+  `webUi()` 从第一版就声明了 `state` 面板，但 `cortico.webUiClient` 一直空着，所以扩展页里
+  那块「邮箱」面板是坏的。0.2.0 补上 `dist/webui.js`，面板回来了。
+- **加**：`dist/webui.js`（零依赖浏览器包，中英文案按 `ctx.language` 选表，15 秒自刷新，
+  失败时画错误行）、`cortico.webUiClient`、`files` 里的 `dist/`（npm 包 32 个文件，多了
+  `dist/webui.js`），以及 `.gitignore` 里对 `dist/webui.js` 的放行——手写产物必须入库。
+- **加**：`tests/webui.client.test.ts`（面板声明 ↔ 浏览器实现成对照、渲染/错误/缺字段冒烟，
+  假 DOM，不装 jsdom）与 selfcheck 的第 8 项 `webui`——以后谁删掉浏览器包或漏写 `mount`，
+  测试与体检会先红。
+- **不改**：契约版本仍是 `cortico.api: 6`（Coopanion 0.2.28 里 world 契约就是 6）、工具名、
+  事件名、配置键、`describe.json` 与知识库格式一律没动，装上升级不会迁数据。
 
 ## 许可
 

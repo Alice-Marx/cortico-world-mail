@@ -87,18 +87,22 @@ test('package.json：零第三方依赖、files 覆盖交付物', () => {
   for (const key of ['devDependencies', 'peerDependencies', 'optionalDependencies']) {
     assert.equal(pkg[key], undefined, '不要藏依赖：' + key);
   }
-  for (const wanted of ['src/', 'assets/', 'describe.json', 'README.md', 'LICENSE']) {
+  for (const wanted of ['src/', 'dist/', 'assets/', 'describe.json', 'README.md', 'LICENSE']) {
     assert.ok(pkg.files.includes(wanted), 'files 里少了 ' + wanted);
   }
 });
 
-test('cortico 块：kind/api=6/displayName/icon/describe/tags/locales', () => {
+test('cortico 块：kind/api=6/displayName/icon/describe/webUiClient/tags/locales', () => {
   const block = pkg.cortico;
   assert.equal(block.kind, 'world');
   assert.equal(block.api, 6, 'world 契约版本是 6（manifest.ts:23-27）');
   assert.equal(block.displayName, '邮箱');
   assert.equal(block.icon, 'assets/icon.svg');
   assert.equal(block.describe, 'describe.json');
+  // 声明了面板就必须带浏览器包：宿主对「声明了没实现」的面板渲染错误卡（client-panel.ts:600）。
+  assert.equal(block.webUiClient, 'dist/webui.js');
+  assert.match(block.webUiClient, /\.m?js$/, 'manifest.ts:130-140 只收 .js / .mjs');
+  assert.ok(existsSync(join(ROOT, block.webUiClient)), 'webUiClient 指向的文件必须真的在');
   assert.ok(existsSync(join(ROOT, block.icon)));
   const svg = readFileSync(join(ROOT, block.icon), 'utf8');
   assert.match(svg, /^<svg[\s>]/, '图标必须是 svg（manifest.ts:40）');

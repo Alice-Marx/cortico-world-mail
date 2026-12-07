@@ -2,7 +2,7 @@
 /**
  * scripts/selfcheck.mjs —— cortico-world-mail 的包体检。零第三方依赖、离线、只读（除一次性临时目录）。
  *
- * 一条命令查七件事：
+ * 一条命令查八件事：
  *   1. manifest   package.json：type=module、main=src/index.ts 且文件在、cortico{kind:world,api:6,
  *                 displayName,icon,describe}、locales 只有 zh/en、没有 dependencies
  *   2. defaults   def.defaults()：enabled===false、键集与 config.ts 的 MAIL_DECLARED_KEYS 一致、
@@ -13,6 +13,8 @@
  *   5. prompts    describe.json.prompts 里 role=envPrompt 的 content 与 src/ENV_PROMPT.md 逐字相等
  *   6. credentials  仓库里没有形如「5 位以上数字前缀 @qq.com」的真实邮箱、没有硬编码的 16 位授权码
  *   7. import     子进程 `node -e "import('./src/index.ts')"` 成功（裸 Node 24，无框架依赖）
+ *   8. webui      cortico.webUiClient 指向的浏览器包在包里、能被 import 出 panels、
+ *                 webUi() 声明的每块面板都有 mount、且它自己不 import 任何东西
  *
  * 退出码：0 = PASS，1 = 有检查项不过。
  *
@@ -478,6 +480,65 @@ async function checkPromptDocs(loaded, described) {
   else results.push({ id: 'prompt-docs', ok: true, detail: 'key/title/role 与 webUi(\'zh\').promptDocs 一致', skipped: false });
 }
 
+// ── 5.5 浏览器端产物 ──────────────────────────────────────────────────────
+
+/**
+ * 面板声明与浏览器包必须成对：宿主对「声明了但没提供实现」的面板渲染错误卡
+ * （build/cortico/src/web/shared/client-panel.ts:600）。这里核对四件事：包内路径合法且文件在、
+ * 能被 import 出 panels、webUi() 声明的每个面板 id 都有 mount（也不许多出来）、
+ * 浏览器包自己不 import/require（宿主只发这一个文件）。
+ */
+async function checkWebUiClient(loaded, pkg) {
+  const declared = pkg && pkg.cortico && typeof pkg.cortico.webUiClient === 'string' ? pkg.cortico.webUiClient : null;
+  const probe = loaded && loaded.declaration ? await probeWorld(loaded.declaration) : { ok: false, error: '拿不到 World 定义' };
+  const panels = probe.ok && probe.decl && Array.isArray(probe.decl.panels) ? probe.decl.panels : [];
+  const wanted = panels.map((panel) => panel && panel.id).filter((id) => typeof id === 'string');
+
+  if (declared === null) {
+    if (wanted.length === 0) return record('webui', true, '没有声明面板，也不需要浏览器包');
+    return record(
+      'webui',
+      false,
+      'webUi() 声明了面板 ' + wanted.join(',') + '，但 package.json 没有 cortico.webUiClient（宿主会把它们渲染成错误卡）',
+    );
+  }
+  if (!/\.m?js$/.test(declared)) return record('webui', false, 'cortico.webUiClient 只收 .js / .mjs：' + declared);
+  const file = join(PKG_DIR, declared);
+  if (!existsSync(file)) return record('webui', false, 'cortico.webUiClient 指向的文件不在包里：' + declared);
+
+  const source = readFileSync(file, 'utf8');
+  const problems = [];
+  if (/(^|\n)\s*import\s/.test(source) || /require\s*\(/.test(source)) {
+    problems.push('浏览器包不得 import / require：宿主只发这一个文件');
+  }
+  if (/\.innerHTML\s*=/.test(source)) problems.push('浏览器包不得拼 innerHTML');
+
+  let bundle = null;
+  try {
+    bundle = (await import(pathToFileURL(file).href)).default;
+  } catch (error) {
+    problems.push('import(' + declared + ') 失败：' + clip(message(error)));
+  }
+  const map = bundle && bundle.panels && typeof bundle.panels === 'object' ? bundle.panels : null;
+  if (bundle !== null && map === null) problems.push('默认导出没有 panels 对象');
+  if (map !== null) {
+    for (const id of wanted) {
+      const panel = map[id];
+      if (!panel || typeof panel.mount !== 'function') problems.push('面板 ' + id + ' 没有 mount');
+    }
+    for (const id of Object.keys(map)) {
+      if (!wanted.includes(id)) problems.push('浏览器包多出面板 ' + id + '（webUi 没声明）');
+    }
+  }
+  if (problems.length > 0) return record('webui', false, problems.join('；'));
+  return record(
+    'webui',
+    true,
+    declared + ' 提供 ' + wanted.length + ' 块面板（' + wanted.join(',') + '）· 零 import · ' + source.length + ' 字符',
+    { panels: wanted.length },
+  );
+}
+
 // ── 6. 凭据扫描 ────────────────────────────────────────────────────────────
 
 /** 演示数据/测试里可以出现的已知假值（按前缀或整值放行）。 */
@@ -666,6 +727,7 @@ async function main() {
     checkPrompts(loaded, described);
     await checkPromptDocs(loaded, described);
   }
+  await checkWebUiClient(loaded, pkg);
   checkCredentials();
   checkImport();
 
