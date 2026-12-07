@@ -1,5 +1,7 @@
 # cortico-world-mail · QQ 邮箱
 
+**中文 | [English](README.en.md)**
+
 给 Coopanion 的 Cortico World 扩展：**大肥鱼用 QQ 邮箱的 IMAP 读邮件、SMTP 发邮件**，
 读到的邮件落进本地知识库，新邮件摘要进对话。
 
@@ -444,6 +446,7 @@ NOTICE              许可分层、无第三方代码、商标说明
 - **加**：`tests/webui.client.test.ts`（面板声明 ↔ 浏览器实现成对照、渲染/错误/缺字段冒烟，
   假 DOM，不装 jsdom）与 selfcheck 的第 8 项 `webui`——以后谁删掉浏览器包或漏写 `mount`，
   测试与体检会先红。
+- **加**：`README.en.md`（英文版，两侧顶部互相链接），并进 `files`——下个版本起 npm 包里也带它。
 - **不改**：契约版本仍是 `cortico.api: 6`（Coopanion 0.2.28 里 world 契约就是 6）、工具名、
   事件名、配置键、`describe.json` 与知识库格式一律没动，装上升级不会迁数据。
 

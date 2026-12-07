@@ -87,7 +87,7 @@ test('package.json：零第三方依赖、files 覆盖交付物', () => {
   for (const key of ['devDependencies', 'peerDependencies', 'optionalDependencies']) {
     assert.equal(pkg[key], undefined, '不要藏依赖：' + key);
   }
-  for (const wanted of ['src/', 'dist/', 'assets/', 'describe.json', 'README.md', 'LICENSE']) {
+  for (const wanted of ['src/', 'dist/', 'assets/', 'describe.json', 'README.md', 'README.en.md', 'LICENSE']) {
     assert.ok(pkg.files.includes(wanted), 'files 里少了 ' + wanted);
   }
 });
